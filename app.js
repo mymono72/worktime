@@ -76,8 +76,9 @@ function home() {
     <div><small>근무시간</small><b id="live">${C.fmtH(d?.totalMin || 0)}</b></div>
   </div>
   <div class="mut" style="text-align:center">기본 ${C.fmtH(d?.basicMin || 0)} · 추가 ${C.fmtH(d?.extraMin || 0)}${mine.length > 1 ? ` · 출퇴근 ${mine.length}회` : ''} · 휴게시간 제외</div>
-  ${lastEv ? `<div style="display:flex;justify-content:center;gap:8px;margin-top:12px">
-    <button class="s" data-act="undoLast">↶ 마지막 기록 취소 (${LABEL[lastEv.type]} ${C.timeStr(lastEv.ts)})</button>
+  ${lastEv ? `<div style="display:flex;justify-content:center;flex-wrap:wrap;gap:8px;margin-top:12px">
+    <button class="s" data-act="editToday">✎ 시간 수정</button>
+    <button class="s" data-act="undoLast">↶ 취소 (${LABEL[lastEv.type]} ${C.timeStr(lastEv.ts)})</button>
     ${todayEvs.length > 1 ? '<button class="s d" data-act="resetToday">오늘 기록 초기화</button>' : ''}</div>` : ''}
   ${issues.length ? `<div class="card warn">⚠ 미완료 출퇴근 기록 ${issues.length}건 (${issues.map(x => x.date.slice(5)).join(', ')}). <a href="#records">기록 화면에서 수정</a></div>` : ''}`;
 }
@@ -333,7 +334,7 @@ document.addEventListener('click', e => {
   if (t.dataset.punch) punch(t.dataset.punch);
   else if (t.dataset.edit) editDialog(records.ses[t.dataset.edit]);
   else if (t.dataset.per) shiftPeriod(Number(t.dataset.per));
-  else ({ undoLast, resetToday, add: () => editDialog(null), sync: () => sync(true), pull, csv: downloadCsv,
+  else ({ undoLast, resetToday, editToday: () => { const ses = C.buildSessions(st.events); editDialog(ses[ses.length - 1]); }, add: () => editDialog(null), sync: () => sync(true), pull, csv: downloadCsv,
     export: () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(st, null, 1)], { type: 'application/json' })); a.download = `worktime-backup-${C.dateKey(Date.now())}.json`; a.click(); } }[t.dataset.act])?.();
 });
 document.addEventListener('submit', e => { if (e.target.id === 'sf') { e.preventDefault(); saveSettings(e.target); } });
