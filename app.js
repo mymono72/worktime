@@ -146,6 +146,7 @@ function month() {
     <div class="tile"><span class="mut">총 근무</span><b>${C.fmtH(a.total)}</b></div><div class="tile"><span class="mut">근무일수</span><b>${a.workDays}일</b></div>
     <div class="tile"><span class="mut">기본 근무</span><b>${C.fmtH(a.basic)}</b></div><div class="tile"><span class="mut">추가 근무</span><b>${C.fmtH(a.extra)}</b></div>
     <div class="tile"><span class="mut">법정 연장</span><b>${C.fmtH(a.ot)}</b></div><div class="tile"><span class="mut">야간 / 휴일</span><b>${C.fmtH(a.night)} / ${C.fmtH(a.hol + a.holOver)}</b></div></div>
+    <button class="s p" data-act="csv" style="width:100%;margin-top:10px">이 달 표 엑셀(CSV)로 내려받기</button>
     <div class="card"><table><tr><th>날짜</th><th>출근</th><th>퇴근</th><th>기본</th><th>추가</th><th>총</th></tr>`;
   for (const r of scheduleRows(p, days)) {
     const d = r.d;
@@ -206,13 +207,13 @@ function settings() {
   <label class="days"><label><input type="checkbox" name="publicHolidayOff" ${s.publicHolidayOff ? 'checked' : ''}>공휴일 휴무 (공휴일 근무 = 휴일근로)</label></label>
   <label>공휴일 목록 (YYYY-MM-DD 이름) — 정부 발표로 확인·수정</label><textarea name="holidays" rows="4">${esc(s.holidays)}</textarea></div>
 
-  <div class="card"><h2>Google Sheets 연동</h2>
+  <details class="card"><summary>Google Sheets 연동 (선택 사항)</summary>
   <label>Apps Script 웹앱 URL</label><input name="sheetUrl" value="${esc(s.sheetUrl)}" placeholder="https://script.google.com/macros/s/.../exec">
   <label>보안 토큰 (Code.gs의 TOKEN과 동일)</label><input name="sheetToken" value="${esc(s.sheetToken)}">
   <p class="mut">${st.sync.last ? '마지막 동기화: ' + new Date(st.sync.last).toLocaleString('ko-KR') : ''} ${st.sync.err ? '· 오류: ' + esc(st.sync.err) : ''}</p>
-  <button type="button" class="s" data-act="sync">지금 동기화</button> <button type="button" class="s" data-act="pull">시트에서 복원</button></div>
+  <button type="button" class="s" data-act="sync">지금 동기화</button> <button type="button" class="s" data-act="pull">시트에서 복원</button></details>
   <button class="s p" style="width:100%;padding:14px;font-size:16px">설정 저장</button>
-  <div class="card"><h2>백업</h2><button type="button" class="s" data-act="export">백업 파일 내보내기</button> <label class="s" style="display:inline-block;margin:0;border:1px solid var(--line);border-radius:10px;padding:8px 12px;color:var(--tx);font-size:14px">백업 가져오기<input type="file" accept=".json" id="imp" hidden></label></div>
+  <div class="card"><h2>백업</h2><p class="mut">기록은 이 휴대폰에만 저장됩니다. 한 달에 한 번 백업 파일을 내보내 보관하세요.</p><button type="button" class="s" data-act="export">백업 파일 내보내기</button> <label class="s" style="display:inline-block;margin:0;border:1px solid var(--line);border-radius:10px;padding:8px 12px;color:var(--tx);font-size:14px">백업 가져오기<input type="file" accept=".json" id="imp" hidden></label></div>
   </form>`;
 }
 function saveSettings(f) {
@@ -230,12 +231,17 @@ function saveSettings(f) {
 }
 
 // ---------- Google Sheets 동기화 (오프라인 큐 + 고유 ID 중복 방지) ----------
-function reports() {
+function reports(only) {
   const days = C.buildDays(st.events, st.settings), today = C.dateKey(Date.now());
+  if (only) return [only].map(p => report(p, days, today));
   const keys = new Set([today, ...st.events.filter(e => !e.synced).map(e => C.dateKey(e.ts || Date.now()))]);
   const periods = new Map(); for (const k of keys) { const p = C.periodOf(k, st.settings.periodStartDay); periods.set(p.start, p); }
   const h2 = m => Math.round(m / 60 * 100) / 100;
-  return [...periods.values()].slice(0, 6).map(p => {
+  return [...periods.values()].slice(0, 6).map(p => report(p, days, today));
+}
+function report(p, days, today) {
+  const h2 = m => Math.round(m / 60 * 100) / 100;
+  {
     const sched = [['날짜', '요일', '출근', '퇴근', '기본 근무(h)', '추가 근무(h)', '총 근무(h)', '야간(h)', '비고']];
     for (const r of scheduleRows(p, days)) {
       const d = r.d; if (!d) continue;
@@ -246,7 +252,7 @@ function reports() {
     sched.push(['합계', '', '', '', h2(a.basic), h2(a.extra), h2(a.total), h2(a.night), `근무일수 ${a.workDays}일`]);
     const payroll = [['항목', '계산 결과(원)', '계산 근거'], ...pay.items.map(i => [i.name, i.amount, i.basis]), ['예상 총급여', pay.total, ''], ['', '', ''], ...pay.notes.map(n => ['참고', '', n])];
     return { label: p.label, schedule: sched, payroll };
-  });
+  }
 }
 async function call(payload) {
   const r = await fetch(st.settings.sheetUrl, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ token: st.settings.sheetToken, ...payload }) });
@@ -270,7 +276,8 @@ async function sync(force) {
 }
 function showSync() {
   const n = st.events.filter(e => !e.synced).length;
-  $('#sync').textContent = !st.settings.sheetUrl ? '시트 미연결' : syncing ? '동기화 중…' : n ? `전송 대기 ${n}건` : '☁ 동기화됨';
+  $('#sync').style.display = st.settings.sheetUrl ? '' : 'none';
+  $('#sync').textContent = !st.settings.sheetUrl ? '' : syncing ? '동기화 중…' : n ? `전송 대기 ${n}건` : '☁ 동기화됨';
 }
 async function pull() {
   if (!st.settings.sheetUrl) return alert('Apps Script URL을 먼저 저장하세요.');
@@ -279,6 +286,15 @@ async function pull() {
     for (const e of j.events) if (!have.has(e.id)) { st.events.push({ ...e, synced: true }); k++; }
     save(); render(); toast(`시트에서 ${k}건 복원`);
   } catch (err) { alert('복원 실패: ' + err.message); }
+}
+
+function downloadCsv() {
+  const p = curPeriod(), [r] = reports(p);
+  const q = v => /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : v;
+  const body = [...r.schedule, [], ...r.payroll].map(row => row.map(q).join(',')).join('\r\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob(['\ufeff' + body], { type: 'text/csv;charset=utf-8' }));
+  a.download = `worktime-${p.label}.csv`; a.click();
 }
 
 // ---------- 화면 ----------
@@ -299,7 +315,7 @@ document.addEventListener('click', e => {
   if (t.dataset.punch) punch(t.dataset.punch);
   else if (t.dataset.edit) editDialog(records.ses[t.dataset.edit]);
   else if (t.dataset.per) shiftPeriod(Number(t.dataset.per));
-  else ({ add: () => editDialog(null), sync: () => sync(true), pull,
+  else ({ add: () => editDialog(null), sync: () => sync(true), pull, csv: downloadCsv,
     export: () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(st, null, 1)], { type: 'application/json' })); a.download = `worktime-backup-${C.dateKey(Date.now())}.json`; a.click(); } }[t.dataset.act])?.();
 });
 document.addEventListener('submit', e => { if (e.target.id === 'sf') { e.preventDefault(); saveSettings(e.target); } });
