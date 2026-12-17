@@ -38,6 +38,18 @@ function punch(type) {
   render(); sync();
 }
 
+function undoLast() {
+  const now = Date.now(), e = C.effectiveEvents(st.events).filter(x => now - x.ts < 24 * 3600e3).pop();
+  if (!e || !confirm(`${LABEL[e.type]} ${C.timeStr(e.ts)} 기록을 취소할까요?`)) return;
+  addEvent('VOID', now, { target: e.id, note: '잘못 누름 취소' }); toast(`${LABEL[e.type]} 기록 취소됨`); render(); sync();
+}
+function resetToday() {
+  const today = C.dateKey(Date.now()), list = C.effectiveEvents(st.events).filter(e => C.dateKey(e.ts) === today);
+  if (!list.length || !confirm(`오늘 출퇴근 기록 ${list.length}건을 모두 지울까요?`)) return;
+  for (const e of list) addEvent('VOID', Date.now(), { target: e.id, note: '오늘 기록 초기화' });
+  toast('오늘 기록을 초기화했습니다'); render(); sync();
+}
+
 function home() {
   const now = Date.now(), today = C.dateKey(now);
   const ses = C.buildSessions(st.events, now);
@@ -47,6 +59,9 @@ function home() {
   const mine = ses.filter(x => x.date === dayKey);
   const firstIn = mine.find(x => x.in)?.in.ts, lastOut = [...mine].reverse().find(x => x.out)?.out.ts;
   const issues = ses.filter(x => (x.status === 'missing_out' || x.status === 'missing_in') && x.date >= C.addDays(today, -31));
+  const eff = C.effectiveEvents(st.events);
+  const lastEv = eff.filter(e => now - e.ts < 24 * 3600e3).pop();
+  const todayEvs = eff.filter(e => C.dateKey(e.ts) === today);
   const statusTxt = open ? `근무 중 · ${C.timeStr(open.in.ts)}부터${open.date !== today ? ' (전날 출근)' : ''}` : lastOut ? '퇴근 완료' : '출근 전';
   return `
   <div class="clock"><div class="t" id="clk">--:--:--</div><div class="d">${today.replace(/-/g, '.')} (${DOW[new Date().getDay()]})</div></div>
@@ -61,6 +76,9 @@ function home() {
     <div><small>근무시간</small><b id="live">${C.fmtH(d?.totalMin || 0)}</b></div>
   </div>
   <div class="mut" style="text-align:center">기본 ${C.fmtH(d?.basicMin || 0)} · 추가 ${C.fmtH(d?.extraMin || 0)}${mine.length > 1 ? ` · 출퇴근 ${mine.length}회` : ''} · 휴게시간 제외</div>
+  ${lastEv ? `<div style="display:flex;justify-content:center;gap:8px;margin-top:12px">
+    <button class="s" data-act="undoLast">↶ 마지막 기록 취소 (${LABEL[lastEv.type]} ${C.timeStr(lastEv.ts)})</button>
+    ${todayEvs.length > 1 ? '<button class="s d" data-act="resetToday">오늘 기록 초기화</button>' : ''}</div>` : ''}
   ${issues.length ? `<div class="card warn">⚠ 미완료 출퇴근 기록 ${issues.length}건 (${issues.map(x => x.date.slice(5)).join(', ')}). <a href="#records">기록 화면에서 수정</a></div>` : ''}`;
 }
 
@@ -315,7 +333,7 @@ document.addEventListener('click', e => {
   if (t.dataset.punch) punch(t.dataset.punch);
   else if (t.dataset.edit) editDialog(records.ses[t.dataset.edit]);
   else if (t.dataset.per) shiftPeriod(Number(t.dataset.per));
-  else ({ add: () => editDialog(null), sync: () => sync(true), pull, csv: downloadCsv,
+  else ({ undoLast, resetToday, add: () => editDialog(null), sync: () => sync(true), pull, csv: downloadCsv,
     export: () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(st, null, 1)], { type: 'application/json' })); a.download = `worktime-backup-${C.dateKey(Date.now())}.json`; a.click(); } }[t.dataset.act])?.();
 });
 document.addEventListener('submit', e => { if (e.target.id === 'sf') { e.preventDefault(); saveSettings(e.target); } });
